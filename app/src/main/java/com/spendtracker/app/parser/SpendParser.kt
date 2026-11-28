@@ -178,6 +178,10 @@ object SpendParser {
     private val IN_SENT_YOU = Regex("$NAME\\s+(?:has\\s+)?sent you\\b", IC)
     private val IN_PAID_YOU = Regex("$NAME\\s+(?:has\\s+)?paid you\\b", IC)
     private val IN_FROM = Regex("\\bfrom\\s+$NAME$TERM", IC)
+    // PayPal: "You've received £14.00 GBP Daniel Case: "Pub lunch on Friday"" (sender, then a colon and their note).
+    private val IN_RECEIVED_NAME = Regex(
+        "\\breceived\\s+(?:$CUR_ALT)\\s?$NUM(?:\\s?(?:GBP|EUR|USD))?\\s+(?!from\\b)$NAME(?=\\s*:)", IC
+    )
     private val OUT_DD = Regex("\\b(?:direct debit|standing order|payment|transfer)\\s+to\\s+$NAME(?=\\s+(?:of|for)\\b)", IC)
     private val OUT_PAID_VENDOR = Regex("\\bpaid\\s+$NAME(?=\\s+(?:$CUR_ALT)?\\s*$NUM)", IC)
     // PayPal: "Your purchase from UBER PAYMENTS UK LIMITED You authorised a payment of £4.99."
@@ -590,6 +594,7 @@ object SpendParser {
             IN_SENT_YOU.find(text)?.groupValues?.get(1)?.takeIf { isRealMerchant(it) }?.let { return it.trim() to false }
             IN_PAID_YOU.find(text)?.groupValues?.get(1)?.takeIf { isRealMerchant(it) }?.let { return it.trim() to false }
             IN_FROM.findAll(text).map { it.groupValues[1] }.firstOrNull { isRealMerchant(it) }?.let { return it.trim() to false }
+            IN_RECEIVED_NAME.find(text)?.groupValues?.get(1)?.takeIf { isRealMerchant(it) }?.let { return it.trim() to false }
         } else {
             // Prefer a merchant that appears AFTER the amount ("£4.20 at Costa")...
             val tail = if (amountEnd in 0..text.length) text.substring(amountEnd) else ""
