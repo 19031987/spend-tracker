@@ -45,6 +45,20 @@ class SpendParserTest {
     }
 
     @Test
+    fun `PayPal received alert with sender and note records the sender`() {
+        val pp = "com.paypal.android.p2pmobile"
+        val note = "Daniel Case: \u201dPub lunch on Friday\u201d"
+        val split = SpendParser.parse(pp, "You\u2019ve received £14.00 GBP", note)
+        assertNotNull(split)
+        assertEquals(SpendParser.TYPE_IN, split!!.type)
+        assertEquals("Daniel Case", split.merchant)
+        assertEquals("PayPal", split.source)
+        // Stored-note repair path
+        assertEquals("Daniel Case", SpendParser.parse("", "", "You\u2019ve received £14.00 GBP $note")!!.merchant)
+        assertEquals("", SpendParser.parse(pp, "PayPal", "You've received £5.00 GBP")!!.merchant)
+    }
+
+    @Test
     fun `own account transfer alerts parse as money in with sender and money out with payee`() {
         val landed = SpendParser.parse(chasePkg, "Chase", "\uD83C\uDF89 £32.00 just landed in Raghavendra\u2019s Account from GUDIPA R P")
         assertNotNull(landed)

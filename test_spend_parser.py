@@ -101,6 +101,9 @@ TERM = r"(?=\s+(?:on|via|using|with|ref|reference|card|was|has|is|have|and|for|i
 IN_SENT_YOU = re.compile(NAME + r"\s+(?:has\s+)?sent you\b", I)
 IN_PAID_YOU = re.compile(NAME + r"\s+(?:has\s+)?paid you\b", I)
 IN_FROM = re.compile(r"\bfrom\s+" + NAME + TERM, I)
+# PayPal: "You've received £14.00 GBP Daniel Case: "Pub lunch on Friday"" (sender, then a colon and their note).
+IN_RECEIVED_NAME = re.compile(
+    r"\breceived\s+(?:" + CUR_ALT + r")\s?" + NUM + r"(?:\s?(?:GBP|EUR|USD))?\s+(?!from\b)" + NAME + r"(?=\s*:)", I)
 OUT_DD = re.compile(r"\b(?:direct debit|standing order|payment|transfer)\s+to\s+" + NAME + r"(?=\s+(?:of|for)\b)", I)
 OUT_PAID_VENDOR = re.compile(r"\bpaid\s+" + NAME + r"(?=\s+(?:(?:" + CUR_ALT + r")?\s*" + NUM + r"))", I)
 OUT_PURCHASE_FROM = re.compile(r"\b(?:purchase|order)\s+(?:from|with)\s+" + NAME + r"(?:(?=\s+(?:you|your)\b)|" + TERM + r")", I)
@@ -321,6 +324,9 @@ def extract_merchant(tx_type, text, amount_end, title, source):
         for m in IN_FROM.finditer(text):
             if is_real_merchant(m.group(1)):
                 return m.group(1).strip(), False
+        m = IN_RECEIVED_NAME.search(text)
+        if m and is_real_merchant(m.group(1)):
+            return m.group(1).strip(), False
     else:
         # Prefer merchant after amount ("£4.20 at Costa")
         tail = text[amount_end:] if 0 <= amount_end <= len(text) else ""
@@ -636,6 +642,14 @@ class TestSpendParser(unittest.TestCase):
         self.check(parse_spend(HSBC, "Money Out", "£5.00 transaction | PAYPAL | HSBC ADVANCE"), TYPE_OUT, 5.0, "PayPal", source="HSBC")
         self.check(parse_spend(HSBC, "Money Out", "£5.00 transaction | PAYPAL *NETFLIX | HSBC ADVANCE"), TYPE_OUT, 5.0, "Netflix", source="HSBC")
         self.check(parse_spend(HSBC, "Money Out", "£5.00 transaction | Payment | HSBC ADVANCE"), TYPE_OUT, 5.0, "", source="HSBC")
+
+    def test_paypal_received_with_sender_and_note(self):
+        # Regression: "You've received £14.00 GBP Daniel Case: "Pub lunch on Friday"" showed Unknown merchant.
+        note = "Daniel Case: \u201dPub lunch on Friday\u201d"
+        for title, text in (("You\u2019ve received £14.00 GBP", note), (None, "You\u2019ve received £14.00 GBP " + note)):
+            self.check(parse_spend(PAYPAL, title, text), TYPE_IN, 14.0, "Daniel Case", source="PayPal")
+        self.check(parse_spend(PAYPAL, "PayPal", "You've received £14.00 GBP from Daniel Case"), TYPE_IN, 14.0, "Daniel Case")
+        self.check(parse_spend(PAYPAL, "PayPal", "You've received £5.00 GBP"), TYPE_IN, 5.0, "")
 
     def test_own_account_transfer_alerts_parse_both_legs(self):
         # Regression: Chase "just landed" was read as money out with no sender; the HSBC payee

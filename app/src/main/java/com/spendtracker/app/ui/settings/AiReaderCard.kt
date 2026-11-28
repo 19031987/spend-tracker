@@ -26,6 +26,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.fillMaxWidth
+import com.spendtracker.app.domain.AiAlertReader
+import com.spendtracker.app.llm.OnDeviceModel
 import com.spendtracker.app.ui.SettingsViewModel
 import com.spendtracker.app.ui.components.AppCard
 import com.spendtracker.app.ui.components.SecondaryButton
@@ -104,6 +106,7 @@ fun AiReaderCard(viewModel: SettingsViewModel) {
     var modelPath by rememberSaveable { mutableStateOf(viewModel.getAiModelPath()) }
     var message by rememberSaveable { mutableStateOf<String?>(null) }
     var copiedBytes by remember { mutableStateOf<Long?>(null) }
+    var testing by remember { mutableStateOf(false) }
 
     fun useModel(path: String) {
         modelPath = path
@@ -191,6 +194,33 @@ fun AiReaderCard(viewModel: SettingsViewModel) {
                         message = "No $MODEL_SUFFIX model found in Download or Download/PocketAgent/models"
                     } else {
                         useModel(found.absolutePath)
+                    }
+                }
+            }
+        )
+        SecondaryButton(
+            text = "Test the model",
+            enabled = bytes == null && !testing && modelPath != null,
+            onClick = {
+                val path = modelPath
+                if (path != null) {
+                    scope.launch {
+                        testing = true
+                        message = "Asking Gemma. The first answer can take a minute."
+                        val started = System.currentTimeMillis()
+                        val reply = runCatching {
+                            OnDeviceModel.generate(
+                                context.applicationContext, path, AiAlertReader.SYSTEM_PROMPT,
+                                AiAlertReader.prompt("You\u2019ve received £14.00 GBP Daniel Case: \u201dPub lunch on Friday\u201d")
+                            )
+                        }.getOrNull()
+                        val seconds = (System.currentTimeMillis() - started) / 1000
+                        message = if (reply == null) {
+                            "The model did not load or did not answer ($seconds s). Check the model file, or try choosing it again."
+                        } else {
+                            "Answered in $seconds s:\n" + reply.take(200)
+                        }
+                        testing = false
                     }
                 }
             }

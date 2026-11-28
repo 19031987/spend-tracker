@@ -259,18 +259,25 @@ class SpendNotificationListenerService : NotificationListenerService() {
     private fun readWithOnDeviceModel(txId: Long, alertText: String, bank: String) {
         val prefs = UserPreferences(applicationContext)
         if (!prefs.isAiReaderEnabled) return
-        val modelPath = prefs.aiModelPath?.takeIf { java.io.File(it).canRead() } ?: return
+        val modelPath = prefs.aiModelPath?.takeIf { java.io.File(it).canRead() }
         serviceScope.launch {
             try {
-                val reply = OnDeviceModel.generate(
-                    applicationContext, modelPath, AiAlertReader.SYSTEM_PROMPT, AiAlertReader.prompt(alertText)
-                )
+                val reply = modelPath?.let {
+                    OnDeviceModel.generate(applicationContext, it, AiAlertReader.SYSTEM_PROMPT, AiAlertReader.prompt(alertText))
+                }
                 val reading = reply?.let { AiAlertReader.parseReply(it) }
                 val merchant = AiAlertReader.validMerchant(alertText, reading?.merchant, bank)
                     ?.let { name -> SpendParser.cleanMerchantName(name, bank).ifBlank { name } }
                     ?.takeIf { !isUnknownOrGenericMerchant(it, bank) }
                 val looksLikeTransfer = reading?.ownTransfer == true
-                if (merchant != null || looksLikeTransfer) {
+                // Say in the note why nothing was filled in, so a failure is visible on the phone.
+                val failure = when {
+                    merchant != null || looksLikeTransfer -> null
+                    modelPath == null -> "model file not found or not readable (Settings, Preferences)"
+                    reply == null -> "the model did not load or did not answer"
+                    else -> "Gemma found no merchant in this alert"
+                }
+                run {
                     roomDedupMutex.withLock {
                         val roomDb = AppDatabase.get(applicationContext)
                         val row = roomDb.transactionDao().getById(txId)
@@ -293,6 +300,7 @@ class SpendNotificationListenerService : NotificationListenerService() {
                                 if (classification is Classification.Matched) category = classification.categoryKey
                             }
                             val lines = listOfNotNull(
+                                failure?.let { "${AiAlertReader.NOTE_MARKER} $it" },
                                 merchant?.let { "${AiAlertReader.NOTE_MARKER} merchant read on this phone by Gemma" },
                                 if (looksLikeTransfer && row.category != "INTERNAL_TRANSFER") {
                                     "${AiAlertReader.NOTE_MARKER} looks like a move between your own accounts"
