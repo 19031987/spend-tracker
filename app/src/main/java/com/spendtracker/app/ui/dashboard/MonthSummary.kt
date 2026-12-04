@@ -41,6 +41,7 @@ import com.spendtracker.app.ui.util.CurrencyUtils
  * Hero card shared by Home (Dashboard) and Transactions: this month's spend as the
  * headline figure, money in / out tiles and the carry-over from earlier months.
  *
+ * @param heldForNextMonthMinor late salary already received that counts as next month's income.
  * @param netMinor running balance shown in the status pill (sign picks the colour).
  * @param trend optional line under the headline (e.g. month-over-month comparison).
  * @param onClick makes the whole card clickable when non-null.
@@ -53,6 +54,7 @@ internal fun MonthSummaryHeroCard(
     netMinor: Long,
     carriedOverMinor: Long,
     modifier: Modifier = Modifier,
+    heldForNextMonthMinor: Long = 0L,
     onClick: (() -> Unit)? = null,
     trend: (@Composable () -> Unit)? = null
 ) {
@@ -104,29 +106,40 @@ internal fun MonthSummaryHeroCard(
                 modifier = Modifier.weight(1f)
             )
         }
-        if (carriedOverMinor != 0L) {
+        if (carriedOverMinor != 0L || heldForNextMonthMinor != 0L) {
             Spacer(Modifier.height(Spacing.lg))
             HorizontalDivider(color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.12f))
-            Spacer(Modifier.height(Spacing.md))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Carried over from earlier months",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                Text(
-                    text = CurrencyUtils.formatSignedMinor(carriedOverMinor),
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                    softWrap = false
-                )
-            }
         }
+        if (carriedOverMinor != 0L) {
+            Spacer(Modifier.height(Spacing.md))
+            SummaryFootnoteRow("Carried over from earlier months", carriedOverMinor)
+        }
+        if (heldForNextMonthMinor != 0L) {
+            Spacer(Modifier.height(Spacing.md))
+            SummaryFootnoteRow("Salary kept for next month", heldForNextMonthMinor)
+        }
+    }
+}
+
+@Composable
+private fun SummaryFootnoteRow(label: String, amountMinor: Long) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+            modifier = Modifier.weight(1f, fill = false)
+        )
+        Text(
+            text = CurrencyUtils.formatSignedMinor(amountMinor),
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            softWrap = false
+        )
     }
 }
 

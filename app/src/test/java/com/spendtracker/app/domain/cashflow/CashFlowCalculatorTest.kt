@@ -282,4 +282,25 @@ class CashFlowCalculatorTest {
         val drill = CashFlowCalculator.transactionsFor(list, nov, BreakdownDimension.CATEGORY, "GROCERIES", false, categories, zone)
         assertEquals(listOf(10L, 1L), drill.map { it.id })
     }
+
+    @Test
+    fun `late salary is shown in the next month`() {
+        val list = listOf(
+            income(1, 5000, LocalDate.of(2026, 10, 28)),
+            income(2, 700, LocalDate.of(2026, 10, 3)),
+            expense(3, 1000, LocalDate.of(2026, 10, 29))
+        )
+        val months = CashFlowCalculator.monthly(list, nov, 2, zone, salaryCutoffDay = 25)
+        assertEquals(listOf(700L, 5000L), months.map { it.incomeMinor })
+        // Spending never moves.
+        assertEquals(listOf(1000L, 0L), months.map { it.expenseMinor })
+
+        val novIncome = CashFlowCalculator.breakdown(
+            list, nov, BreakdownDimension.CATEGORY, true, categories, groups, zone, salaryCutoffDay = 25
+        )
+        assertEquals(5000L, novIncome.single().amountMinor)
+
+        val off = CashFlowCalculator.monthly(list, nov, 2, zone)
+        assertEquals(listOf(5700L, 0L), off.map { it.incomeMinor })
+    }
 }

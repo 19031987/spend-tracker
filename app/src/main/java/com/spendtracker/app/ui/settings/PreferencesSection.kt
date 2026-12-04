@@ -20,7 +20,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.spendtracker.app.domain.DEFAULT_SALARY_CUTOFF_DAY
 import com.spendtracker.app.domain.Period
+import com.spendtracker.app.domain.SALARY_CUTOFF_OFF
 import com.spendtracker.app.ui.SettingsViewModel
 import com.spendtracker.app.ui.components.AppCard
 import com.spendtracker.app.ui.components.SectionHeader
@@ -51,6 +53,7 @@ fun PreferencesSection(viewModel: SettingsViewModel) {
     var currency by rememberSaveable { mutableStateOf(viewModel.getCurrentCurrency()) }
     var period by rememberSaveable { mutableStateOf(viewModel.getDefaultPeriod()) }
     var theme by rememberSaveable { mutableStateOf(viewModel.getThemeMode()) }
+    var salaryCutoffDay by rememberSaveable { mutableStateOf(viewModel.getSalaryCutoffDay()) }
     val isBiometricOn by viewModel.isBiometricLockEnabled.collectAsStateWithLifecycle(initialValue = viewModel.isBiometricEnabled())
 
     SheetContainer(modifier = Modifier.padding(top = Spacing.lg)) {
@@ -88,6 +91,36 @@ fun PreferencesSection(viewModel: SettingsViewModel) {
                     viewModel.setThemeMode(it)
                 }
             )
+        }
+
+        AppCard(verticalSpacing = Spacing.md) {
+            SettingsListRow(
+                title = "Count late salary for next month",
+                supporting = if (salaryCutoffDay == SALARY_CUTOFF_OFF) {
+                    "Salary counts in the month it arrives"
+                } else {
+                    "Salary received on or after day $salaryCutoffDay counts as next month's income"
+                },
+                trailing = {
+                    Switch(
+                        checked = salaryCutoffDay != SALARY_CUTOFF_OFF,
+                        onCheckedChange = { on ->
+                            salaryCutoffDay = if (on) DEFAULT_SALARY_CUTOFF_DAY else SALARY_CUTOFF_OFF
+                            viewModel.setSalaryCutoffDay(salaryCutoffDay)
+                        }
+                    )
+                }
+            )
+            if (salaryCutoffDay != SALARY_CUTOFF_OFF) {
+                ChoiceChips(
+                    options = listOf(15, 20, 23, 25, 27, 28).map { it to "Day $it" },
+                    selected = salaryCutoffDay,
+                    onSelect = {
+                        salaryCutoffDay = it
+                        viewModel.setSalaryCutoffDay(it)
+                    }
+                )
+            }
         }
 
         AppCard {

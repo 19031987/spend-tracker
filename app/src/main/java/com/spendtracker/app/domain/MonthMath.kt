@@ -38,6 +38,40 @@ fun TransactionItem.isSpending(): Boolean =
 fun TransactionItem.isIncome(): Boolean =
     type == TransactionType.INCOME && !excludeFromSpending && !isRefund()
 
+// ---- Late salary counts for the next month ----------------------------------------------------
+//
+// People paid at the end of a month live on that salary during the following month. With a cut-off
+// day set (1..31; 0 = off), income in the Salary category received on or after that day of the
+// month counts as income of the NEXT month, dated the 1st. Spending never moves.
+
+const val SALARY_CATEGORY_KEY: String = "SALARY"
+const val DEFAULT_SALARY_CUTOFF_DAY: Int = 25
+const val SALARY_CUTOFF_OFF: Int = 0
+
+/** The timestamp income counts from: the 1st of next month for a late salary, else [timestamp]. */
+fun incomeTimestamp(
+    timestamp: Long,
+    isIncome: Boolean,
+    categoryKey: String?,
+    zone: ZoneId,
+    salaryCutoffDay: Int
+): Long {
+    if (salaryCutoffDay !in 1..31 || !isIncome || categoryKey != SALARY_CATEGORY_KEY) return timestamp
+    val date: LocalDate = Instant.ofEpochMilli(timestamp).atZone(zone).toLocalDate()
+    if (date.dayOfMonth < salaryCutoffDay) return timestamp
+    return YearMonth.from(date).plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+}
+
+fun TransactionItem.incomeTimestamp(zone: ZoneId, salaryCutoffDay: Int): Long =
+    incomeTimestamp(timestamp, isIncome(), categoryKey, zone, salaryCutoffDay)
+
+/** The month this income counts in (next month for a late salary). Only meaningful for income. */
+fun TransactionItem.incomeMonth(zone: ZoneId, salaryCutoffDay: Int): YearMonth =
+    monthOf(incomeTimestamp(zone, salaryCutoffDay), zone)
+
+fun TransactionEntity.incomeTimestamp(zone: ZoneId, salaryCutoffDay: Int): Long =
+    incomeTimestamp(timestamp, isIncome(), category, zone, salaryCutoffDay)
+
 /** The locale's first day of the week; the single source used by the repository and every screen. */
 fun firstDayOfWeek(locale: Locale = Locale.getDefault()): DayOfWeek = WeekFields.of(locale).firstDayOfWeek
 

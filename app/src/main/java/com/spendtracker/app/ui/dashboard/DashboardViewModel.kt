@@ -11,6 +11,7 @@ import com.spendtracker.app.data.PlanningRepository
 import com.spendtracker.app.data.RecurringItemEntity
 import com.spendtracker.app.data.SpendRepository
 import com.spendtracker.app.data.TransactionType
+import com.spendtracker.app.data.UserPreferences
 import com.spendtracker.app.domain.TransactionItem
 import com.spendtracker.app.domain.budget.BudgetCalculator
 import com.spendtracker.app.domain.budget.BudgetSummary
@@ -63,7 +64,8 @@ private data class PlanningInputs(
 
 class DashboardViewModel(
     private val repository: SpendRepository,
-    private val planningRepository: PlanningRepository
+    private val planningRepository: PlanningRepository,
+    preferences: UserPreferences
 ) : ViewModel() {
 
     private val spendInputs = combine(
@@ -84,11 +86,21 @@ class DashboardViewModel(
     }
 
     // todayFlow re-emits after midnight, so "today", the current month and statuses never go stale.
-    val uiState: StateFlow<DashboardUiState> = combine(spendInputs, planningInputs, todayFlow()) { spend, planning, today ->
-        buildState(spend, planning, today)
+    val uiState: StateFlow<DashboardUiState> = combine(
+        spendInputs,
+        planningInputs,
+        todayFlow(),
+        preferences.observeSalaryCutoffDay()
+    ) { spend, planning, today, salaryCutoffDay ->
+        buildState(spend, planning, today, salaryCutoffDay)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DashboardUiState())
 
-    private fun buildState(spend: SpendInputs, planning: PlanningInputs, today: LocalDate): DashboardUiState {
+    private fun buildState(
+        spend: SpendInputs,
+        planning: PlanningInputs,
+        today: LocalDate,
+        salaryCutoffDay: Int
+    ): DashboardUiState {
         val zone: ZoneId = ZoneId.systemDefault()
         val month: YearMonth = YearMonth.from(today)
         val transactions: List<TransactionItem> = spend.transactions
@@ -103,7 +115,8 @@ class DashboardViewModel(
                 groups = spend.groups,
                 transactions = transactions,
                 today = today,
-                zone = zone
+                zone = zone,
+                salaryCutoffDay = salaryCutoffDay
             )
         }
 
@@ -122,8 +135,8 @@ class DashboardViewModel(
         return DashboardUiState(
             isLoading = false,
             today = today,
-            monthSummary = MonthSummaryCalculator.summarize(transactions, month, zone),
-            comparison = MonthComparisonCalculator.compare(transactions, month, today, zone),
+            monthSummary = MonthSummaryCalculator.summarize(transactions, month, zone, salaryCutoffDay),
+            comparison = MonthComparisonCalculator.compare(transactions, month, today, zone, salaryCutoffDay = salaryCutoffDay),
             budget = budget,
             reviewCount = transactions.count { it.needsReview },
             upcoming = upcoming,

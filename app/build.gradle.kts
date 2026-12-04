@@ -28,8 +28,8 @@ android {
         applicationId = "com.spendtracker.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 40
-        versionName = "2.5.1"
+        versionCode = 41
+        versionName = "2.6.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // The on-device model runtime ships native code; phones are arm64.

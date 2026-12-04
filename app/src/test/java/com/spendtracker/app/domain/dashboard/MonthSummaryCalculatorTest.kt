@@ -137,4 +137,59 @@ class MonthSummaryCalculatorTest {
         assertEquals("GROCERIES", top.single().categoryKey)
         assertEquals(8_000L, top.single().amountMinor)
     }
+
+    private fun salary(amount: Long, date: LocalDate): TransactionItem =
+        tx(TransactionType.INCOME, amount, date, categoryKey = "SALARY", name = "Salary")
+
+    @Test
+    fun `late salary counts as income of the next month`() {
+        val items = listOf(
+            salary(300_000, LocalDate.of(2026, 9, 28)),
+            tx(TransactionType.EXPENSE, 100_000, LocalDate.of(2026, 10, 10)),
+            salary(310_000, LocalDate.of(2026, 10, 28)),
+            tx(TransactionType.EXPENSE, 40_000, LocalDate.of(2026, 11, 3)),
+            salary(320_000, LocalDate.of(2026, 11, 27))
+        )
+        val summary = MonthSummaryCalculator.summarize(items, november, zone, salaryCutoffDay = 25)
+        // October's salary is November's income; September's (less October's spend) is carried over.
+        assertEquals(310_000L, summary.incomeMinor)
+        assertEquals(40_000L, summary.spentMinor)
+        assertEquals(200_000L, summary.carriedOverMinor)
+        assertEquals(470_000L, summary.netRemainingMinor)
+        // November's own late salary waits for December.
+        assertEquals(320_000L, summary.heldForNextMonthMinor)
+
+        val december = MonthSummaryCalculator.summarize(items, november.plusMonths(1), zone, salaryCutoffDay = 25)
+        assertEquals(320_000L, december.incomeMinor)
+        assertEquals(470_000L, december.carriedOverMinor)
+        assertEquals(0L, december.heldForNextMonthMinor)
+    }
+
+    @Test
+    fun `late salary rule leaves early salary other income and the off setting alone`() {
+        val items = listOf(
+            // Before the cut-off day: stays in October.
+            salary(300_000, LocalDate.of(2026, 10, 24)),
+            // Late, but not Salary: stays in October.
+            tx(TransactionType.INCOME, 5_000, LocalDate.of(2026, 10, 30), categoryKey = "OTHER_INCOME", name = "Other"),
+            // On the cut-off day: moves to November.
+            salary(1_000, LocalDate.of(2026, 10, 25))
+        )
+        val on = MonthSummaryCalculator.summarize(items, november, zone, salaryCutoffDay = 25)
+        assertEquals(1_000L, on.incomeMinor)
+        assertEquals(305_000L, on.carriedOverMinor)
+
+        val off = MonthSummaryCalculator.summarize(items, november, zone, salaryCutoffDay = 0)
+        assertEquals(0L, off.incomeMinor)
+        assertEquals(306_000L, off.carriedOverMinor)
+        assertEquals(0L, off.heldForNextMonthMinor)
+    }
+
+    @Test
+    fun `december late salary moves into january of the next year`() {
+        val items = listOf(salary(300_000, LocalDate.of(2026, 12, 31)))
+        val january = MonthSummaryCalculator.summarize(items, YearMonth.of(2027, 1), zone, salaryCutoffDay = 25)
+        assertEquals(300_000L, january.incomeMinor)
+        assertEquals(0L, january.carriedOverMinor)
+    }
 }

@@ -24,14 +24,14 @@ class AppContainer(context: Context) {
     val backupRepository = BackupRepository(db)
 
     val viewModelFactory = viewModelFactory {
-        initializer { AnalyticsViewModel(repository) }
+        initializer { AnalyticsViewModel(repository, preferences) }
         initializer { AddTransactionViewModel(repository) }
         initializer { SettingsViewModel(repository, preferences, backupRepository) }
-        initializer { TransactionsViewModel(repository) }
+        initializer { TransactionsViewModel(repository, preferences) }
         initializer { com.spendtracker.app.ui.ComparisonViewModel(repository) }
-        initializer { com.spendtracker.app.ui.dashboard.DashboardViewModel(repository, planningRepository) }
-        initializer { com.spendtracker.app.ui.budget.BudgetViewModel(repository, planningRepository) }
-        initializer { com.spendtracker.app.ui.cashflow.CashFlowViewModel(repository) }
+        initializer { com.spendtracker.app.ui.dashboard.DashboardViewModel(repository, planningRepository, preferences) }
+        initializer { com.spendtracker.app.ui.budget.BudgetViewModel(repository, planningRepository, preferences) }
+        initializer { com.spendtracker.app.ui.cashflow.CashFlowViewModel(repository, preferences) }
         initializer { com.spendtracker.app.ui.recurring.RecurringViewModel(repository, planningRepository) }
         initializer { com.spendtracker.app.ui.goals.GoalsViewModel(planningRepository) }
         initializer { com.spendtracker.app.ui.review.ReviewViewModel(repository) }

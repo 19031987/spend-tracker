@@ -98,6 +98,10 @@ class SettingsViewModel(
     fun isBiometricEnabled(): Boolean = preferences.isBiometricLockEnabled
     fun setBiometricEnabled(enabled: Boolean) { preferences.isBiometricLockEnabled = enabled }
 
+    /** Salary on or after this day of the month counts for the next month (0 = off). */
+    fun getSalaryCutoffDay(): Int = preferences.salaryCutoffDay
+    fun setSalaryCutoffDay(day: Int) { preferences.salaryCutoffDay = day }
+
     fun selectTab(tab: SettingsTab) {
         _uiState.value = _uiState.value.copy(selectedTab = tab)
     }
