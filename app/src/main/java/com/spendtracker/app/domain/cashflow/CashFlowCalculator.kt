@@ -3,7 +3,9 @@ package com.spendtracker.app.domain.cashflow
 import com.spendtracker.app.data.CategoryEntity
 import com.spendtracker.app.data.CategoryGroupEntity
 import com.spendtracker.app.domain.RefundAttribution
+import com.spendtracker.app.domain.SALARY_CUTOFF_OFF
 import com.spendtracker.app.domain.TransactionItem
+import com.spendtracker.app.domain.incomeMonth
 import com.spendtracker.app.domain.isIncome
 import com.spendtracker.app.domain.isRefund
 import com.spendtracker.app.domain.isSpending
@@ -52,7 +54,8 @@ object CashFlowCalculator {
         transactions: List<TransactionItem>,
         endMonth: YearMonth,
         count: Int,
-        zone: ZoneId
+        zone: ZoneId,
+        salaryCutoffDay: Int = SALARY_CUTOFF_OFF
     ): List<CashFlowMonth> {
         if (count <= 0) return emptyList()
         val start = endMonth.minusMonths((count - 1).toLong())
@@ -63,7 +66,8 @@ object CashFlowCalculator {
             val net = tx.netSpendMinor()
             val inc = tx.isIncome()
             if (net == 0L && !inc) continue
-            val m = monthOf(tx.timestamp, zone)
+            // A late salary counts as income of the month after it arrived.
+            val m = if (inc) tx.incomeMonth(zone, salaryCutoffDay) else monthOf(tx.timestamp, zone)
             if (m.isBefore(start) || m.isAfter(endMonth)) continue
             if (inc) income[m] = (income[m] ?: 0L) + tx.amountMinor
             else expense[m] = (expense[m] ?: 0L) + net
@@ -81,13 +85,14 @@ object CashFlowCalculator {
         income: Boolean,
         categories: List<CategoryEntity>,
         groups: List<CategoryGroupEntity>,
-        zone: ZoneId
+        zone: ZoneId,
+        salaryCutoffDay: Int = SALARY_CUTOFF_OFF
     ): List<BreakdownRow> {
         val categoryByKey = categories.associateBy { it.key }
         val groupById = groups.associateBy { it.id }
         val acc = LinkedHashMap<String, Acc>()
         val refunds = ArrayList<TransactionItem>()
-        for (tx in matching(transactions, month, income, zone)) {
+        for (tx in matching(transactions, month, income, zone, salaryCutoffDay)) {
             if (tx.isRefund()) {
                 refunds += tx
                 continue
@@ -141,11 +146,12 @@ object CashFlowCalculator {
         groups: List<CategoryGroupEntity>,
         zone: ZoneId,
         endMonth: YearMonth = selectedMonth,
-        inProgressMonth: YearMonth? = null
+        inProgressMonth: YearMonth? = null,
+        salaryCutoffDay: Int = SALARY_CUTOFF_OFF
     ): CashFlowReport {
-        val months = monthly(transactions, endMonth, monthsBack, zone)
+        val months = monthly(transactions, endMonth, monthsBack, zone, salaryCutoffDay)
         val selected = months.firstOrNull { it.month == selectedMonth }
-            ?: monthly(transactions, selectedMonth, 1, zone).first()
+            ?: monthly(transactions, selectedMonth, 1, zone, salaryCutoffDay).first()
         val active = months.filter {
             (it.incomeMinor > 0 || it.expenseMinor > 0) &&
                 (inProgressMonth == null || it.month.isBefore(inProgressMonth))
@@ -155,8 +161,8 @@ object CashFlowCalculator {
         return CashFlowReport(
             months = months,
             selected = selected,
-            expenseBreakdown = breakdown(transactions, selectedMonth, dimension, false, categories, groups, zone),
-            incomeBreakdown = breakdown(transactions, selectedMonth, dimension, true, categories, groups, zone),
+            expenseBreakdown = breakdown(transactions, selectedMonth, dimension, false, categories, groups, zone, salaryCutoffDay),
+            incomeBreakdown = breakdown(transactions, selectedMonth, dimension, true, categories, groups, zone, salaryCutoffDay),
             averageMonthlyExpenseMinor = avgExpense,
             averageMonthlyIncomeMinor = avgIncome,
             averageMonthCount = active.size
@@ -171,11 +177,12 @@ object CashFlowCalculator {
         key: String,
         income: Boolean,
         categories: List<CategoryEntity>,
-        zone: ZoneId
+        zone: ZoneId,
+        salaryCutoffDay: Int = SALARY_CUTOFF_OFF
     ): List<TransactionItem> {
         val categoryByKey = categories.associateBy { it.key }
         val attribution = RefundAttribution.of(transactions)
-        return matching(transactions, month, income, zone)
+        return matching(transactions, month, income, zone, salaryCutoffDay)
             .mapNotNull { tx ->
                 // A refund is listed under the spending row it was attributed to.
                 if (tx.isRefund()) attributed(tx, attribution)?.let { tx to it } else tx to tx
@@ -206,9 +213,14 @@ object CashFlowCalculator {
         transactions: List<TransactionItem>,
         month: YearMonth,
         income: Boolean,
-        zone: ZoneId
+        zone: ZoneId,
+        salaryCutoffDay: Int
     ): List<TransactionItem> = transactions.filter {
-        (if (income) it.isIncome() else (it.isSpending() || it.isRefund())) && monthOf(it.timestamp, zone) == month
+        if (income) {
+            it.isIncome() && it.incomeMonth(zone, salaryCutoffDay) == month
+        } else {
+            (it.isSpending() || it.isRefund()) && monthOf(it.timestamp, zone) == month
+        }
     }
 
     /** [tx] (a refund) re-labelled with the spending category it was attributed to, or null if unknown. */

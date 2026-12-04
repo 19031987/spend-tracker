@@ -130,8 +130,8 @@ import com.spendtracker.app.domain.cashflow.BreakdownDimension
 import com.spendtracker.app.domain.cashflow.BreakdownRow
 import com.spendtracker.app.ui.components.isTransferItem
 import com.spendtracker.app.ui.components.isTransferDestinationLeg
-import com.spendtracker.app.domain.isIncome
-import com.spendtracker.app.domain.netSpendMinor
+import com.spendtracker.app.domain.dashboard.MonthSummaryCalculator
+import com.spendtracker.app.domain.monthOf
 import java.time.YearMonth
 import java.util.Locale
 
@@ -158,6 +158,7 @@ fun SpendTrackerScreen(container: AppContainer) {
     val categories by transactionsVm.categories.collectAsStateWithLifecycle()
     val defaultAccountId by addVm.defaultAccountId.collectAsStateWithLifecycle()
     val transactionsList by transactionsVm.transactions.collectAsStateWithLifecycle()
+    val salaryCutoffDay by transactionsVm.salaryCutoffDay.collectAsStateWithLifecycle()
     val addState by addVm.state.collectAsStateWithLifecycle()
 
     var selectedTab by rememberSaveable { mutableStateOf(MainTab.HOME.ordinal) }
@@ -413,6 +414,7 @@ fun SpendTrackerScreen(container: AppContainer) {
                     )
                     MainTab.TRANSACTIONS -> TransactionsFeed(
                         transactions = transactionsList,
+                        salaryCutoffDay = salaryCutoffDay,
                         accounts = deduplicatedAccounts,
                         filterType = filterType,
                         onFilterChange = { filterType = it },
@@ -559,6 +561,7 @@ fun SpendTrackerScreen(container: AppContainer) {
 @Composable
 private fun TransactionsFeed(
     transactions: List<TransactionItem>,
+    salaryCutoffDay: Int,
     accounts: List<com.spendtracker.app.data.AccountEntity>,
     filterType: String,
     onFilterChange: (String) -> Unit,
@@ -582,32 +585,12 @@ private fun TransactionsFeed(
     val startOfMonth = remember { DateUtils.getStartOfMonthTimestamp() }
     val currentMonthName = remember { DateUtils.formatCurrentMonthName() }
 
-    // Monthly Reset: Current month spending and income
-    val currentMonthTxs = remember(nonTransferTxs, startOfMonth) {
-        nonTransferTxs.filter { it.timestamp >= startOfMonth }
+    // Monthly Reset: current month spending and income. Same calculator as Home, so the two cards
+    // agree: a late salary counts as income of the month after it arrived.
+    val zone = remember { java.time.ZoneId.systemDefault() }
+    val monthSummary = remember(nonTransferTxs, startOfMonth, salaryCutoffDay) {
+        MonthSummaryCalculator.summarize(nonTransferTxs, monthOf(startOfMonth, zone), zone, salaryCutoffDay)
     }
-    // Same refund rule as Home/Insights: a refund is negative spending, not income (net is unchanged).
-    val monthSpent = remember(currentMonthTxs) {
-        currentMonthTxs.sumOf { it.netSpendMinor() }
-    }
-    val monthIncome = remember(currentMonthTxs) {
-        currentMonthTxs.filter { it.isIncome() }.sumOf { it.amountMinor }
-    }
-
-    // Carry Over Salary & Balance: unspent salary/funds from previous months
-    val priorTxs = remember(nonTransferTxs, startOfMonth) {
-        nonTransferTxs.filter { it.timestamp < startOfMonth }
-    }
-    val priorIncome = remember(priorTxs) {
-        priorTxs.filter { it.isIncome() }.sumOf { it.amountMinor }
-    }
-    val priorSpent = remember(priorTxs) {
-        priorTxs.sumOf { it.netSpendMinor() }
-    }
-    val carriedOverSalary = priorIncome - priorSpent
-
-    // Total available net balance: carried salary/savings + this month's income - this month's spending
-    val netRemaining = carriedOverSalary + monthIncome - monthSpent
 
     val deduplicatedAccounts = accounts
 
@@ -625,10 +608,11 @@ private fun TransactionsFeed(
         item(key = "hero") {
             MonthSummaryHeroCard(
                 monthName = currentMonthName,
-                spentMinor = monthSpent,
-                incomeMinor = monthIncome,
-                netMinor = netRemaining,
-                carriedOverMinor = carriedOverSalary,
+                spentMinor = monthSummary.spentMinor,
+                incomeMinor = monthSummary.incomeMinor,
+                netMinor = monthSummary.netRemainingMinor,
+                carriedOverMinor = monthSummary.carriedOverMinor,
+                heldForNextMonthMinor = monthSummary.heldForNextMonthMinor,
                 modifier = Modifier.padding(horizontal = ScreenPadding.horizontal)
             )
         }
@@ -657,12 +641,12 @@ private fun TransactionsFeed(
                             normalizeBankName(it.source).equals(cleanName, ignoreCase = true) ||
                                 normalizeBankName(it.accountName).equals(cleanName, ignoreCase = true)
                         }
-                        val accCurrentTxs = accTxs.filter { it.timestamp >= startOfMonth }
-                        val accSpent = accCurrentTxs.sumOf { it.netSpendMinor() }
-                        val accIncome = accCurrentTxs.filter { it.isIncome() }.sumOf { it.amountMinor }
-                        val accPriorIncome = accTxs.filter { it.timestamp < startOfMonth && it.isIncome() }.sumOf { it.amountMinor }
-                        val accPriorSpent = accTxs.filter { it.timestamp < startOfMonth }.sumOf { it.netSpendMinor() }
-                        val accRemaining = (accPriorIncome - accPriorSpent) + accIncome - accSpent
+                        val accSummary = MonthSummaryCalculator.summarize(
+                            accTxs, monthOf(startOfMonth, zone), zone, salaryCutoffDay
+                        )
+                        val accSpent = accSummary.spentMinor
+                        val accIncome = accSummary.incomeMinor
+                        val accRemaining = accSummary.netRemainingMinor
 
                         val bankKey = bankFilterKey(cleanName)
                         AccountCard(

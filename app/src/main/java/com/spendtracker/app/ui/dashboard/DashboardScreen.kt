@@ -241,6 +241,7 @@ private fun MonthSummaryHero(summary: MonthSummary, comparison: MonthComparison?
         incomeMinor = summary.incomeMinor,
         netMinor = summary.netRemainingMinor,
         carriedOverMinor = summary.carriedOverMinor,
+        heldForNextMonthMinor = summary.heldForNextMonthMinor,
         onClick = onClick,
         trend = if (showTrend && comparison != null) {
             { SpendTrendLine(comparison) }

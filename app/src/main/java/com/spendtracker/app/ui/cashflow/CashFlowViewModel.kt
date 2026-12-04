@@ -3,6 +3,7 @@ package com.spendtracker.app.ui.cashflow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.spendtracker.app.data.SpendRepository
+import com.spendtracker.app.data.UserPreferences
 import com.spendtracker.app.domain.TransactionItem
 import com.spendtracker.app.domain.cashflow.BreakdownDimension
 import com.spendtracker.app.domain.cashflow.BreakdownRow
@@ -44,7 +45,10 @@ data class CashFlowUiState(
     val canGoNext: Boolean get() = selectedMonth.isBefore(currentMonth)
 }
 
-class CashFlowViewModel(private val repository: SpendRepository) : ViewModel() {
+class CashFlowViewModel(
+    private val repository: SpendRepository,
+    preferences: UserPreferences
+) : ViewModel() {
 
     private val zone: ZoneId = ZoneId.systemDefault()
 
@@ -62,13 +66,18 @@ class CashFlowViewModel(private val repository: SpendRepository) : ViewModel() {
 
     private val controls = MutableStateFlow(Controls())
 
+    // Paired so the combine below stays within five flows.
+    private val todayAndSalaryCutoff = combine(todayFlow(), preferences.observeSalaryCutoffDay()) { today, day ->
+        today to day
+    }
+
     val uiState: StateFlow<CashFlowUiState> = combine(
         controls,
         repository.observeTransactionItems(),
         repository.observeCategories(),
         repository.observeGroups(),
-        todayFlow()
-    ) { controlState, transactions, categories, groups, today ->
+        todayAndSalaryCutoff
+    ) { controlState, transactions, categories, groups, (today, salaryCutoffDay) ->
         val currentMonth: YearMonth = YearMonth.from(today)
         val selected: YearMonth = controlState.month?.takeIf { !it.isAfter(currentMonth) } ?: currentMonth
         val c: Controls = controlState.copy(month = selected)
@@ -88,7 +97,8 @@ class CashFlowViewModel(private val repository: SpendRepository) : ViewModel() {
             groups = groups,
             zone = zone,
             endMonth = endMonth,
-            inProgressMonth = currentMonth
+            inProgressMonth = currentMonth,
+            salaryCutoffDay = salaryCutoffDay
         )
         val drillDown = c.drill?.let { row ->
             CashFlowDrillDown(
@@ -104,7 +114,8 @@ class CashFlowViewModel(private val repository: SpendRepository) : ViewModel() {
                     key = row.key,
                     income = c.showIncome,
                     categories = categories,
-                    zone = zone
+                    zone = zone,
+                    salaryCutoffDay = salaryCutoffDay
                 )
             )
         }

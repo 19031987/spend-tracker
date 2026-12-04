@@ -2,7 +2,9 @@ package com.spendtracker.app.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.spendtracker.app.domain.DEFAULT_SALARY_CUTOFF_DAY
 import com.spendtracker.app.domain.Period
+import com.spendtracker.app.domain.SALARY_CUTOFF_OFF
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -18,6 +20,7 @@ class UserPreferences(context: Context) {
         private const val KEY_BIOMETRIC_LOCK = "pref_biometric_lock_enabled"
         private const val KEY_AI_READER = "pref_ai_reader_enabled"
         private const val KEY_AI_MODEL_PATH = "pref_ai_model_path"
+        private const val KEY_SALARY_CUTOFF_DAY = "pref_salary_cutoff_day"
 
         const val THEME_SYSTEM = "SYSTEM"
         const val THEME_LIGHT = "LIGHT"
@@ -51,6 +54,27 @@ class UserPreferences(context: Context) {
     var aiModelPath: String?
         get() = prefs.getString(KEY_AI_MODEL_PATH, null)
         set(value) = prefs.edit().putString(KEY_AI_MODEL_PATH, value).apply()
+
+    /**
+     * Salary received on or after this day of the month counts as income of the next month.
+     * 0 = off (salary counts in the month it arrives). Defaults to the 25th.
+     */
+    var salaryCutoffDay: Int
+        get() = prefs.getInt(KEY_SALARY_CUTOFF_DAY, DEFAULT_SALARY_CUTOFF_DAY).let {
+            if (it in 1..31) it else SALARY_CUTOFF_OFF
+        }
+        set(value) = prefs.edit()
+            .putInt(KEY_SALARY_CUTOFF_DAY, if (value in 1..31) value else SALARY_CUTOFF_OFF)
+            .apply()
+
+    fun observeSalaryCutoffDay(): Flow<Int> = callbackFlow {
+        trySend(salaryCutoffDay)
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == KEY_SALARY_CUTOFF_DAY) trySend(salaryCutoffDay)
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
 
     fun observeCurrency(): Flow<String> = callbackFlow {
         trySend(currencySymbol)

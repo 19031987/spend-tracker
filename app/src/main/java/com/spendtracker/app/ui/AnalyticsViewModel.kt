@@ -5,12 +5,15 @@ import androidx.lifecycle.viewModelScope
 import com.spendtracker.app.data.SpendRepository
 import com.spendtracker.app.data.TransactionEntity
 import com.spendtracker.app.data.TransactionType
+import com.spendtracker.app.data.UserPreferences
 import com.spendtracker.app.domain.AnalyticsSnapshot
 import com.spendtracker.app.domain.CategoryShare
 import com.spendtracker.app.domain.ChartBar
 import com.spendtracker.app.domain.Period
 import com.spendtracker.app.domain.PeriodCalculator
 import com.spendtracker.app.domain.firstDayOfWeek
+import com.spendtracker.app.domain.SALARY_CUTOFF_OFF
+import com.spendtracker.app.domain.incomeTimestamp
 import com.spendtracker.app.domain.isIncome
 import com.spendtracker.app.domain.netSpendInRange
 import com.spendtracker.app.domain.todayFlow
@@ -64,7 +67,13 @@ data class AnalyticsUiState(
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class AnalyticsViewModel(private val repository: SpendRepository) : ViewModel() {
+class AnalyticsViewModel(
+    private val repository: SpendRepository,
+    preferences: UserPreferences
+) : ViewModel() {
+
+    private val salaryCutoffDay: Flow<Int> = preferences.observeSalaryCutoffDay()
+
 
     private val selectedPeriod = MutableStateFlow(Period.WEEK)
 
@@ -73,9 +82,13 @@ class AnalyticsViewModel(private val repository: SpendRepository) : ViewModel() 
         .flatMapLatest { (period, today) ->
             combine(
                 repository.observeAnalytics(period),
-                repository.observeTransactions()
-            ) { snapshot, transactions ->
-                buildState(period, today, snapshot, transactions, ZoneId.systemDefault(), firstDayOfWeek())
+                repository.observeTransactions(),
+                salaryCutoffDay
+            ) { snapshot, transactions, cutoffDay ->
+                buildState(
+                    period, today, snapshot, transactions, ZoneId.systemDefault(), firstDayOfWeek(),
+                    salaryCutoffDay = cutoffDay
+                )
             }
                 .onStart { emit(AnalyticsUiState(period = period, isLoading = true)) }
                 .catch { e ->
@@ -107,7 +120,8 @@ class AnalyticsViewModel(private val repository: SpendRepository) : ViewModel() 
             transactions: List<TransactionEntity>,
             zone: ZoneId,
             firstDay: DayOfWeek,
-            nowMillis: Long = System.currentTimeMillis()
+            nowMillis: Long = System.currentTimeMillis(),
+            salaryCutoffDay: Int = SALARY_CUTOFF_OFF
         ): AnalyticsUiState {
             val oldestTs = transactions.minOfOrNull { it.timestamp }
             val historyDays = if (oldestTs != null) {
@@ -146,8 +160,15 @@ class AnalyticsViewModel(private val repository: SpendRepository) : ViewModel() 
                     !it.excludeFromSpending
             }
 
-            val totalIncome = currentTxs
-                .filter { it.isIncome() }
+            // Month and year views count a late salary from the 1st of the next month; a week is
+            // too short for that to make sense, so it keeps the day the money arrived.
+            val incomeCutoff: Int = if (period == Period.WEEK) SALARY_CUTOFF_OFF else salaryCutoffDay
+            val totalIncome = transactions
+                .filter {
+                    if (!it.isIncome()) return@filter false
+                    val ts: Long = it.incomeTimestamp(zone, incomeCutoff)
+                    ts >= currentRange.start && ts < currentRange.end
+                }
                 .sumOf { abs(it.amount) }
 
             val netSavings = totalIncome - currentTotal

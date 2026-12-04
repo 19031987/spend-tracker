@@ -8,6 +8,7 @@ import com.spendtracker.app.data.CategoryGroupEntity
 import com.spendtracker.app.data.MerchantRuleEntity
 import com.spendtracker.app.data.SpendRepository
 import com.spendtracker.app.data.TransactionType
+import com.spendtracker.app.data.UserPreferences
 import com.spendtracker.app.domain.NewTransaction
 import com.spendtracker.app.domain.TransactionItem
 import kotlinx.coroutines.channels.Channel
@@ -47,7 +48,15 @@ sealed interface TransactionEvent {
     ) : TransactionEvent
 }
 
-class TransactionsViewModel(private val repository: SpendRepository) : ViewModel() {
+class TransactionsViewModel(
+    private val repository: SpendRepository,
+    preferences: UserPreferences
+) : ViewModel() {
+
+    /** Salary on or after this day of the month counts for the next month (0 = off). */
+    val salaryCutoffDay: StateFlow<Int> = preferences.observeSalaryCutoffDay()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), preferences.salaryCutoffDay)
+
     val accounts: StateFlow<List<AccountEntity>> = repository.observeAccounts()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 

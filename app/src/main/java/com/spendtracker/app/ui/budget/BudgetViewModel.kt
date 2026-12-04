@@ -8,6 +8,7 @@ import com.spendtracker.app.data.CategoryGroupEntity
 import com.spendtracker.app.data.PlanningRepository
 import com.spendtracker.app.data.SpendRepository
 import com.spendtracker.app.data.TransactionType
+import com.spendtracker.app.data.UserPreferences
 import com.spendtracker.app.domain.TransactionItem
 import com.spendtracker.app.domain.budget.BudgetCalculator
 import com.spendtracker.app.domain.budget.BudgetSummary
@@ -45,7 +46,8 @@ data class BudgetUiState(
 
 class BudgetViewModel(
     private val repository: SpendRepository,
-    private val planningRepository: PlanningRepository
+    private val planningRepository: PlanningRepository,
+    preferences: UserPreferences
 ) : ViewModel() {
 
     /** Null = follow the current month (it moves on by itself at month end). */
@@ -68,8 +70,9 @@ class BudgetViewModel(
     val uiState: StateFlow<BudgetUiState> = combine(
         selectedMonth,
         todayFlow(),
-        inputs
-    ) { selected, today, input ->
+        inputs,
+        preferences.observeSalaryCutoffDay()
+    ) { selected, today, input, salaryCutoffDay ->
         val budgets: List<BudgetEntity> = input.budgets
         val categories: List<CategoryEntity> = input.categories
         val transactions: List<TransactionItem> = input.transactions
@@ -82,7 +85,8 @@ class BudgetViewModel(
             groups = input.groups,
             transactions = transactions,
             today = today,
-            zone = zone
+            zone = zone,
+            salaryCutoffDay = salaryCutoffDay
         )
         val budgetedKeys: Set<String> = budgets.map { it.categoryKey }.toSet()
         val suggestionMap: Map<String, Long> = suggestedBudgets(categories, transactions, month, zone)

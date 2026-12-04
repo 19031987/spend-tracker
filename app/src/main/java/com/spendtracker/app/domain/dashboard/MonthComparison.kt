@@ -1,7 +1,9 @@
 package com.spendtracker.app.domain.dashboard
 
 import com.spendtracker.app.domain.RefundAttribution
+import com.spendtracker.app.domain.SALARY_CUTOFF_OFF
 import com.spendtracker.app.domain.TransactionItem
+import com.spendtracker.app.domain.incomeTimestamp
 import com.spendtracker.app.domain.isIncome
 import com.spendtracker.app.domain.isSpending
 import com.spendtracker.app.domain.netSpendMinor
@@ -64,7 +66,8 @@ object MonthComparisonCalculator {
         month: YearMonth,
         today: LocalDate,
         zone: ZoneId,
-        limit: Int = 3
+        limit: Int = 3,
+        salaryCutoffDay: Int = SALARY_CUTOFF_OFF
     ): MonthComparison {
         val previousMonth: YearMonth = month.minusMonths(1)
         val day: Int = when {
@@ -93,11 +96,20 @@ object MonthComparisonCalculator {
             val txMonth: YearMonth = YearMonth.from(date)
             val inCurrent: Boolean = txMonth == month && date.dayOfMonth <= day
             val inPrevious: Boolean = txMonth == previousMonth && date.dayOfMonth <= previousDay
-            if (!inCurrent && !inPrevious) continue
 
             if (tx.isIncome()) {
-                if (inCurrent) income += tx.amountMinor else previousIncome += tx.amountMinor
+                // A late salary counts on the 1st of the month after it arrived.
+                val incomeDate: LocalDate =
+                    Instant.ofEpochMilli(tx.incomeTimestamp(zone, salaryCutoffDay)).atZone(zone).toLocalDate()
+                val incomeMonth: YearMonth = YearMonth.from(incomeDate)
+                if (incomeMonth == month && incomeDate.dayOfMonth <= day) {
+                    income += tx.amountMinor
+                } else if (incomeMonth == previousMonth && incomeDate.dayOfMonth <= previousDay) {
+                    previousIncome += tx.amountMinor
+                }
+                continue
             }
+            if (!inCurrent && !inPrevious) continue
             // Refunds are negative spending: they lower the total, and their category when known.
             val net: Long = tx.netSpendMinor()
             if (net == 0L) continue

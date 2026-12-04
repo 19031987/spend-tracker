@@ -6,6 +6,8 @@ import com.spendtracker.app.data.CategoryGroupEntity
 import com.spendtracker.app.data.TransactionType
 import com.spendtracker.app.domain.RefundAttribution
 import com.spendtracker.app.domain.TransactionItem
+import com.spendtracker.app.domain.SALARY_CUTOFF_OFF
+import com.spendtracker.app.domain.incomeMonth
 import com.spendtracker.app.domain.isIncome
 import com.spendtracker.app.domain.monthOf
 import com.spendtracker.app.domain.monthProgress
@@ -62,7 +64,8 @@ object BudgetCalculator {
         groups: List<CategoryGroupEntity>,
         transactions: List<TransactionItem>,
         today: LocalDate,
-        zone: ZoneId
+        zone: ZoneId,
+        salaryCutoffDay: Int = SALARY_CUTOFF_OFF
     ): BudgetSummary {
         val previous: YearMonth = month.minusMonths(1)
         val spentThisMonth: MutableMap<String, Long> = HashMap()
@@ -71,7 +74,8 @@ object BudgetCalculator {
         val attribution: RefundAttribution = RefundAttribution.of(transactions)
         for (tx in transactions) {
             val txMonth: YearMonth = monthOf(tx.timestamp, zone)
-            if (txMonth == month && tx.isIncome()) {
+            // A late salary counts as income of the month after it arrived.
+            if (tx.isIncome() && tx.incomeMonth(zone, salaryCutoffDay) == month) {
                 income += tx.amountMinor
             }
             // Spending adds to its category; a refund subtracts from the category it was attributed to.

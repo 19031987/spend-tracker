@@ -135,4 +135,22 @@ class MonthComparisonCalculatorTest {
         assertEquals(28, result.dayOfMonth)
         assertEquals(3_000L, result.previousSpentMinor)
     }
+
+    @Test
+    fun `late salary counts from the first of the next month in both periods`() {
+        val items = listOf(
+            tx(TransactionType.INCOME, 300_000, LocalDate.of(2026, 9, 28), "SALARY", "Salary"),
+            tx(TransactionType.INCOME, 310_000, LocalDate.of(2026, 10, 28), "SALARY", "Salary"),
+            tx(TransactionType.INCOME, 320_000, LocalDate.of(2026, 11, 3), "SALARY", "Salary")
+        )
+        val result = MonthComparisonCalculator.compare(
+            items, november, LocalDate.of(2026, 11, 6), zone, salaryCutoffDay = 25
+        )
+        assertEquals(630_000L, result.incomeMinor)
+        assertEquals(300_000L, result.previousIncomeMinor)
+
+        val off = MonthComparisonCalculator.compare(items, november, LocalDate.of(2026, 11, 6), zone)
+        assertEquals(320_000L, off.incomeMinor)
+        assertEquals(0L, off.previousIncomeMinor)
+    }
 }
