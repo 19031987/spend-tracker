@@ -60,6 +60,21 @@ fun resolvePreferredBankSource(existingSource: String?, newSource: String?): Str
     return normalizeBankName(newSource ?: existingSource)
 }
 
+private val TRAILING_MERCHANT_ID = Regex("(?:\\s+(?:#\\s*\\d[\\d\\-/]*|\\d{3,}[\\d\\-/]*|\\d+-\\d+))+$")
+
+/** Strips trailing store/terminal/reference IDs ("Subway 34128-0" -> "Subway", "McDonald's #1234" -> "McDonald's"). */
+fun stripTrailingMerchantId(merchant: String): String {
+    val trimmed = merchant.trim()
+    val stripped = TRAILING_MERCHANT_ID.replace(trimmed, "").trim()
+    return stripped.ifBlank { trimmed }
+}
+
+private fun merchantMatchKey(merchant: String): String =
+    stripTrailingMerchantId(merchant)
+        .lowercase(java.util.Locale.ROOT)
+        .replace(Regex("[^a-z0-9]+"), " ")
+        .trim()
+
 fun isMerchantDuplicate(existingMerchant: String?, newMerchant: String?, sourceName: String? = null): Boolean {
     val existingGeneric = isUnknownOrGenericMerchant(existingMerchant, sourceName)
     val newGeneric = isUnknownOrGenericMerchant(newMerchant, sourceName)
@@ -70,7 +85,18 @@ fun isMerchantDuplicate(existingMerchant: String?, newMerchant: String?, sourceN
     if (exTrim.equals(newTrim, ignoreCase = true)) return true
     val exClean = com.spendtracker.app.parser.SpendParser.cleanMerchantName(exTrim, sourceName ?: "")
     val newClean = com.spendtracker.app.parser.SpendParser.cleanMerchantName(newTrim, sourceName ?: "")
-    return exClean.isNotBlank() && exClean.equals(newClean, ignoreCase = true)
+    if (exClean.isNotBlank() && exClean.equals(newClean, ignoreCase = true)) return true
+    val exBase = stripTrailingMerchantId(exClean.ifBlank { exTrim })
+    val newBase = stripTrailingMerchantId(newClean.ifBlank { newTrim })
+    if (exBase.isNotBlank() && exBase.equals(newBase, ignoreCase = true)) return true
+    val exKey = merchantMatchKey(exBase)
+    val newKey = merchantMatchKey(newBase)
+    if (exKey.isNotEmpty() && newKey.isNotEmpty()) {
+        val shorter = if (exKey.length <= newKey.length) exKey else newKey
+        val longer = if (exKey.length <= newKey.length) newKey else exKey
+        if (shorter.length >= 12 && longer.startsWith(shorter)) return true
+    }
+    return false
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -325,7 +351,18 @@ fun mergedDedupMerchant(survivor: DedupKey, other: DedupKey, kind: DedupKind): S
     val survivorGeneric = isUnknownOrGenericMerchant(survivor.merchant, survivor.source)
     return when (kind) {
         DedupKind.SAME_BANK -> when {
-            !survivorGeneric -> survivor.merchant
+            !survivorGeneric -> {
+                val otherMerchant = other.merchant?.trim()
+                val survivorMerchant = survivor.merchant!!.trim()
+                if (!isUnknownOrGenericMerchant(otherMerchant, other.source) &&
+                    otherMerchant!!.length < survivorMerchant.length &&
+                    stripTrailingMerchantId(survivorMerchant).equals(otherMerchant, ignoreCase = true)
+                ) {
+                    other.merchant
+                } else {
+                    survivor.merchant
+                }
+            }
             !isUnknownOrGenericMerchant(other.merchant, other.source) -> other.merchant
             else -> null
         }

@@ -317,10 +317,37 @@ def resolve_preferred_bank_source(existing_source, new_source):
     return normalize_bank_name(new_source if new_source is not None else existing_source)
 
 
+_TRAILING_MERCHANT_ID = re.compile(r"(?:\s+(?:#\s*\d[\d\-/]*|\d{3,}[\d\-/]*|\d+-\d+))+$")
+
+
+def strip_trailing_merchant_id(merchant):
+    trimmed = merchant.strip()
+    stripped = _TRAILING_MERCHANT_ID.sub("", trimmed).strip()
+    return stripped or trimmed
+
+
+def _merchant_match_key(merchant):
+    return re.sub(r"[^a-z0-9]+", " ", strip_trailing_merchant_id(merchant).lower()).strip()
+
+
 def is_merchant_duplicate(existing, new, source_name=None):
     if is_unknown_or_generic_merchant(existing, source_name) or is_unknown_or_generic_merchant(new, source_name):
         return True
-    return existing.strip().lower() == new.strip().lower()
+    ex_trim = existing.strip()
+    new_trim = new.strip()
+    if ex_trim.lower() == new_trim.lower():
+        return True
+    ex_base = strip_trailing_merchant_id(ex_trim)
+    new_base = strip_trailing_merchant_id(new_trim)
+    if ex_base and ex_base.lower() == new_base.lower():
+        return True
+    ex_key = _merchant_match_key(ex_base)
+    new_key = _merchant_match_key(new_base)
+    if ex_key and new_key:
+        shorter, longer = (ex_key, new_key) if len(ex_key) <= len(new_key) else (new_key, ex_key)
+        if len(shorter) >= 12 and longer.startswith(shorter):
+            return True
+    return False
 
 
 def strip_wallet_merchant_prefix(merchant):
@@ -431,6 +458,12 @@ def merged_dedup_merchant(survivor, other, kind):
     survivor_generic = is_unknown_or_generic_merchant(survivor["merchant"], survivor["source"])
     if kind == "SAME_BANK":
         if not survivor_generic:
+            other_m = (other["merchant"] or "").strip()
+            survivor_m = survivor["merchant"].strip()
+            if (not is_unknown_or_generic_merchant(other_m, other["source"])
+                    and len(other_m) < len(survivor_m)
+                    and strip_trailing_merchant_id(survivor_m).lower() == other_m.lower()):
+                return other["merchant"]
             return survivor["merchant"]
         if not is_unknown_or_generic_merchant(other["merchant"], other["source"]):
             return other["merchant"]
@@ -1069,6 +1102,19 @@ class TestDedupRules(unittest.TestCase):
         cur.execute("INSERT INTO transactions(accountId, amount, merchant, source, timestamp, type) VALUES (2, -2500, NULL, 'HSBC', ?, 'EXPENSE')", (t + 10_000,))
         self.assertIsNone(find(2500, "HSBC", 2, t + 40_000, None, "INCOME"), "Money received must not merge into a card payment")
         conn.close()
+
+    def test_same_bank_trailing_store_id_and_truncated_prefix(self):
+        clean = self.k(559, "HSBC", "Subway")
+        with_id = self.k(559, "HSBC", "Subway 34128-0", at=self.T0 + 15_000)
+        self.assertEqual(dedup_decision(clean, with_id), ("SAME_BANK", "EXISTING"))
+        self.assertEqual(dedup_decision(with_id, clean), ("SAME_BANK", "EXISTING"))
+        self.assertEqual(merged_dedup_merchant(clean, with_id, "SAME_BANK"), "Subway")
+        self.assertEqual(merged_dedup_merchant(with_id, clean, "SAME_BANK"), "Subway")
+
+        self.assertTrue(is_merchant_duplicate("McDonald's", "McDonald's #1234", "HSBC"))
+        self.assertTrue(is_merchant_duplicate("Catchey's Fruit And Ve", "Catchey's Fruit And Veg", "HSBC"))
+        self.assertFalse(is_merchant_duplicate("Uber", "Uber Eats", "HSBC"))
+        self.assertFalse(is_merchant_duplicate("Apollo 11", "Apollo 12", "HSBC"))
 
 
 if __name__ == "__main__":

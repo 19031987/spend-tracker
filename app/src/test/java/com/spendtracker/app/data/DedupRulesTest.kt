@@ -224,4 +224,19 @@ class DedupRulesTest {
         assertTrue(isWalletMerchantCompatible("PAYPAL *UBER TRIP", "Chase", "Uber", "PayPal"))
         assertFalse(isWalletMerchantCompatible("Tesco", "Chase", "Amazon", "PayPal"))
     }
+
+    @Test
+    fun `same bank alerts with and without trailing store or terminal id are merged`() {
+        val clean = key(559, "HSBC", "Subway")
+        val withId = key(559, "HSBC", "Subway 34128-0", at = t0 + 15_000L)
+        assertEquals(DedupKind.SAME_BANK, dedupDecision(clean, withId)?.kind)
+        assertEquals(DedupKind.SAME_BANK, dedupDecision(withId, clean)?.kind)
+        assertEquals("Subway", mergedDedupMerchant(clean, withId, DedupKind.SAME_BANK))
+        assertEquals("Subway", mergedDedupMerchant(withId, clean, DedupKind.SAME_BANK))
+
+        assertTrue(isMerchantDuplicate("McDonald's", "McDonald's #1234", "HSBC"))
+        assertTrue(isMerchantDuplicate("Catchey's Fruit And Ve", "Catchey's Fruit And Veg", "HSBC"))
+        assertFalse(isMerchantDuplicate("Uber", "Uber Eats", "HSBC"))
+        assertFalse(isMerchantDuplicate("Apollo 11", "Apollo 12", "HSBC"))
+    }
 }
